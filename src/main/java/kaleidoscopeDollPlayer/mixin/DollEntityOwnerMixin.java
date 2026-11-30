@@ -3,17 +3,23 @@ package kaleidoscopeDollPlayer.mixin;
 import com.kaleidoscopedoll.entity.DollEntity;
 import com.mojang.authlib.GameProfile;
 import kaleidoscopeDollPlayer.duck.PlayerDollEntity;
+import kaleidoscopeDollPlayer.item.SkinLockItem;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * 给上游 DollEntity 增加"主人档案"数据：
@@ -29,6 +35,15 @@ public class DollEntityOwnerMixin implements PlayerDollEntity {
     private String kaleidoscopeDollPlayer$decodedOwnerJson = "";
     @Unique
     private @Nullable GameProfile kaleidoscopeDollPlayer$decodedOwner;
+
+    @Inject(method = "interact", at = @At("HEAD"), cancellable = true, remap = true)
+    private void kaleidoscopeDollPlayer$lockSkin(Player player, InteractionHand hand, Vec3 location,
+                                               CallbackInfoReturnable<InteractionResult> cir) {
+        InteractionResult result = SkinLockItem.useOnEntityDoll((DollEntity) (Object) this, player, hand);
+        if (result != InteractionResult.PASS) {
+            cir.setReturnValue(result);
+        }
+    }
 
     @Inject(method = "defineSynchedData", at = @At("TAIL"), remap = true)
     private void kaleidoscopeDollPlayer$defineOwnerData(SynchedEntityData.Builder builder, CallbackInfo ci) {

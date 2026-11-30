@@ -5,7 +5,7 @@
   "item.kaleidoscope_doll_player.player_doll": "Player Doll",
   "tooltip.kaleidoscope_doll_player.player_doll.owner": "Player: %s",
   "item.kaleidoscope_doll_player.skin_lock": "Doll Snapshot",
-  "tooltip.kaleidoscope_doll_player.skin_lock": "Right-click a placed player doll, or pick this up and right-click a player doll in your inventory.",
+  "tooltip.kaleidoscope_doll_player.skin_lock": "Right-click a placed player doll (block or entity), or pick this up and right-click a player doll in your inventory.",
   "tooltip.kaleidoscope_doll_player.skin_locked": "Skin locked",
   "message.kaleidoscope_doll_player.skin_lock.pending": "Saving the doll's skin...",
   "message.kaleidoscope_doll_player.skin_lock.success": "The doll's skin is now locked.",

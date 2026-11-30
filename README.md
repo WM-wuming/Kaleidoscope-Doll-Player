@@ -9,7 +9,7 @@
 - **复用前置电脑**：不再使用旧版独立的工坊电脑。把羊毛放入前置模组的电脑（`kaleidoscope_doll:computer`），输入玩家名后点击「✔」生成一只；留空用自己的皮肤，Shift + 点击可用完当前槽里的羊毛。
 - **皮肤 PNG 直链**：也可输入直接返回 `64×64` 或 `64×32` PNG 的 HTTP(S) 地址，不支持跳转。使用经典手臂，图片随玩偶保存，之后不再依赖原链接。
 - **LittleSkin 回退**：优先查询 Minecraft 正版账户；只有正版接口确认玩家名不存在时才查 LittleSkin。LittleSkin 玩偶使用经典手臂。
-- **皮肤更新与定格**：物品栏和已摆放的未定格玩家名玩偶会定期检查皮肤更新。一张纸和一枚紫水晶碎片可无序合成「玩偶定格片」。手持定格片右键已摆放的玩偶，或在物品栏用光标拿着定格片右键玩偶，即可保存当前皮肤；生存模式下只有保存成功才消耗道具。
+- **皮肤更新与定格**：物品栏和已摆放的未定格玩家名玩偶会定期检查皮肤更新。一张纸和一枚紫水晶碎片可无序合成「玩偶定格片」。手持定格片右键已摆放的方块或实体玩家玩偶，或在物品栏用光标拿着定格片右键玩偶物品，即可保存当前皮肤；生存模式下只有保存成功才消耗道具。
 - **保留皮肤的衍生玩偶**：玩家玩偶可与不死图腾、雪球、鸡蛋、末影珍珠或风弹合成，也可用黏液球做成可骑乘玩偶，或用铁砧装到头盔上。这些形态会保留玩家皮肤，包括已定格的皮肤。
 
 按正版玩家名制作玩偶、把玩偶戴在头上，以及捏玩偶时的音效，均继承自原项目。
@@ -40,7 +40,7 @@
 
 推送到 `fabric` 或向该分支发起 PR 会自动运行 [Build Fabric mod](https://github.com/WM-wuming/Kaleidoscope-Doll-Player/actions/workflows/build.yml)，也可在 Actions 页面手动触发。
 
-`fabric` 分支上的推送或手动构建通过整个版本矩阵后，会在 [Releases](https://github.com/WM-wuming/Kaleidoscope-Doll-Player/releases) 自动发布预发布版。标题使用模组版本号（例如 `1.0.8`），标签仍为 `build-<提交短 SHA>`，同一提交不重复发布。PR 构建仅提供 Actions **Artifacts**，不会创建 Release。每个版本提供一个扩展模组 JAR 和一个源码 JAR，不含前置 JAR。
+`fabric` 分支上的推送或手动构建通过整个版本矩阵后，会在 [Releases](https://github.com/WM-wuming/Kaleidoscope-Doll-Player/releases) 自动发布预发布版。标题使用模组版本号（例如 `1.0.9`），标签仍为 `build-<提交短 SHA>`，同一提交不重复发布。PR 构建仅提供 Actions **Artifacts**，不会创建 Release。每个版本提供一个扩展模组 JAR 和一个源码 JAR，不含前置 JAR。
 
 CI 从公开的前置仓库拉取固定提交，逐版本构建前置，再构建扩展并运行世界测试，不需要额外的仓库密钥。
 
@@ -56,6 +56,6 @@ An unofficial Minecraft Fabric port of **Kaleidoscope Doll Workshop** by **Li Su
 
 The port uses the base mod's computer instead of a separate Workshop Computer. Insert wool and enter a player name or a direct HTTP(S) skin PNG URL, then click **✔**; leave the field blank for your own skin, or Shift-click to use all the wool. Minecraft accounts take priority over LittleSkin. Direct URLs are stored with the doll and must return a `64×64` or `64×32` PNG without redirects.
 
-Unlocked name-based dolls refresh periodically in inventories or as placed blocks. Craft a **Doll Snapshot** from paper and an amethyst shard to freeze a doll's skin. Functional, rideable and helmet-mounted variants also preserve the skin.
+Unlocked name-based dolls refresh periodically in inventories or as placed blocks. Craft a **Doll Snapshot** from paper and an amethyst shard to freeze a player doll's skin, including a rideable player doll in the world or as an inventory item. Functional, rideable and helmet-mounted variants also preserve the skin.
 
 Old `kaleidoscope_doll_workshop` items and blocks do not migrate automatically. Back up your world before upgrading. The code is GPL-3.0-only; the borrowed assets remain all rights reserved by **ysbb**.

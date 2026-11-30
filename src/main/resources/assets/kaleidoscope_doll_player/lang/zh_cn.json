@@ -5,7 +5,7 @@
   "item.kaleidoscope_doll_player.player_doll": "玩家玩偶",
   "tooltip.kaleidoscope_doll_player.player_doll.owner": "玩家：%s",
   "item.kaleidoscope_doll_player.skin_lock": "玩偶定格片",
-  "tooltip.kaleidoscope_doll_player.skin_lock": "手持右键已摆放的玩家玩偶，或在物品栏拿起玩偶定格片后右键玩家玩偶。",
+  "tooltip.kaleidoscope_doll_player.skin_lock": "手持右键已摆放的玩家玩偶（含实体），或用光标拿着定格片右键物品栏中的玩家玩偶。",
   "tooltip.kaleidoscope_doll_player.skin_locked": "皮肤已定格",
   "message.kaleidoscope_doll_player.skin_lock.pending": "正在保存玩偶皮肤……",
   "message.kaleidoscope_doll_player.skin_lock.success": "玩偶皮肤已定格。",

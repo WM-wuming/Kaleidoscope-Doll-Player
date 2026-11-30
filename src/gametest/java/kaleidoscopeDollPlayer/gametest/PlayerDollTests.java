@@ -1,5 +1,6 @@
 package kaleidoscopeDollPlayer.gametest;
 
+import com.google.gson.JsonParser;
 import com.kaleidoscopedoll.inventory.ComputerMenu;
 import com.kaleidoscopedoll.init.ModDataComponent;
 import com.kaleidoscopedoll.item.DollEntityItem;
@@ -23,6 +24,8 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.inventory.ClickAction;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ResolvableProfile;
@@ -38,6 +41,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 
 public final class PlayerDollTests {
@@ -103,16 +108,73 @@ public final class PlayerDollTests {
     }
 
     @GameTest
+    public void snapshotLocksEntityDolls(GameTestHelper test) throws IOException {
+        var level = test.getLevel();
+        var player = test.makeMockServerPlayerInLevel();
+        var hand = InteractionHand.MAIN_HAND;
+        var lock = new ItemStack(ModItems.SKIN_LOCK, 2);
+        var carriedLock = new ItemStack(ModItems.SKIN_LOCK, 2);
+        var blank = DollEntityItem.createItemWithBlockState(ModBlocks.DOLL_BLOCK.defaultBlockState());
+        var entity = DollEntityItem.getDollEntity(level, blank);
+        var owner = (PlayerDollEntity) entity;
+        var png = dollSkinPng();
+        // Use an embedded, unlocked skin so the test does not need a skin service.
+        var json = JsonParser.parseString(PlayerDollEntity.encodeProfile(SkinSnapshot.create(null, png, true))).getAsJsonObject();
+        var textures = JsonParser.parseString(new String(Base64.getDecoder().decode(json.get("textures").getAsString()),
+                StandardCharsets.UTF_8)).getAsJsonObject();
+        textures.getAsJsonObject("textures").getAsJsonObject("SKIN").addProperty("doll_live", true);
+        json.addProperty("textures", Base64.getEncoder().encodeToString(textures.toString().getBytes(StandardCharsets.UTF_8)));
+        owner.kaleidoscopeDollPlayer$setOwnerProfile(PlayerDollEntity.decodeProfile(json.toString()));
+        check(SkinSnapshot.skin(owner.kaleidoscopeDollPlayer$getOwnerProfile()) instanceof SkinSnapshot.Embedded
+                && !SkinSnapshot.isLocked(owner.kaleidoscopeDollPlayer$getOwnerProfile()), "Doll did not start with a live skin");
+
+        entity.setHoldItem(new ItemStack(Items.FEATHER));
+        var inventoryDoll = DollEntityItem.createItemWithEntity(entity);
+        entity.setHoldItem(ItemStack.EMPTY);
+        var slot = new Slot(player.getInventory(), 9, 0, 0);
+        slot.set(inventoryDoll);
+        var pos = test.absolutePos(new BlockPos(1, 1, 1));
+        entity.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+        check(level.addFreshEntity(entity), "Entity doll did not spawn");
+        player.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 1.5);
+        player.getAbilities().instabuild = false;
+        player.setShiftKeyDown(true);
+        player.setItemInHand(hand, lock);
+
+        entity.interact(player, hand, Vec3.ZERO);
+        test.startSequence()
+                .thenWaitUntil(() -> assertReady(test, SkinSnapshot.isLocked(owner.kaleidoscopeDollPlayer$getOwnerProfile()),
+                        "Right-click did not lock the placed entity doll"))
+                .thenExecute(() -> {
+                    check(lock.getCount() == 1 && entity.getHoldItem().isEmpty(),
+                            "Placed entity doll did not consume exactly one snapshot or took it as a held item");
+                    entity.interact(player, hand, Vec3.ZERO);
+                    check(lock.getCount() == 1 && entity.getHoldItem().isEmpty(), "A locked entity doll took another snapshot");
+                    var restored = (PlayerDollEntity) DollEntityItem.getDollEntity(level, DollEntityItem.createItemWithEntity(entity));
+                    check(SkinSnapshot.isLocked(restored.kaleidoscopeDollPlayer$getOwnerProfile()), "Picked-up entity doll lost its lock");
+                    player.containerMenu.setCarried(carriedLock);
+                    check(ModItems.SKIN_LOCK.overrideStackedOnOther(carriedLock, slot, ClickAction.SECONDARY, player),
+                            "Snapshot did not handle the entity doll in inventory");
+                })
+                .thenWaitUntil(() -> assertReady(test, carriedLock.getCount() == 1, "Inventory snapshot was not consumed"))
+                .thenExecute(() -> {
+                    var restored = DollEntityItem.getDollEntity(level, slot.getItem());
+                    var profile = ((PlayerDollEntity) restored).kaleidoscopeDollPlayer$getOwnerProfile();
+                    check(SkinSnapshot.skin(profile) instanceof SkinSnapshot.Embedded skin && skin.locked() && skin.slim()
+                                    && java.util.Arrays.equals(skin.png(), png),
+                            "Inventory snapshot did not preserve the skin and arm model");
+                    check(restored.getHoldItem().is(Items.FEATHER), "Inventory snapshot cleared the doll's held item");
+                }).thenSucceed();
+    }
+
+    @GameTest
     public void skinAndRecipesSurviveWorldLoad(GameTestHelper test) throws IOException {
         var relative = new BlockPos(1, 1, 1);
         test.setBlock(relative, ModBlocks.DOLL_BLOCK);
         var level = test.getLevel();
         var pos = test.absolutePos(relative);
         var doll = (DollBlockEntity) level.getBlockEntity(pos);
-        byte[] png;
-        try (var stream = PlayerDollTests.class.getResourceAsStream("/assets/kaleidoscope_doll_player/textures/doll_default_steve.png")) {
-            png = SkinImages.normalize(java.util.Objects.requireNonNull(stream).readAllBytes());
-        }
+        var png = dollSkinPng();
         var profile = SkinSnapshot.create(null, png, false);
         var restored = PlayerDollEntity.decodeProfile(PlayerDollEntity.encodeProfile(profile));
         check(restored != null && DollSkinProfiles.sameSkinProfile(profile, restored), "Reloaded skin was incorrectly treated as changed");
@@ -137,6 +199,16 @@ public final class PlayerDollTests {
         check(riderData != null && StringTag.valueOf(PlayerDollEntity.encodeProfile(profile)).equals(riderData.get(PlayerDollEntity.OWNER_TAG)),
                 "Rideable recipe lost its skin");
         test.succeed();
+    }
+
+    private static byte[] dollSkinPng() throws IOException {
+        try (var stream = PlayerDollTests.class.getResourceAsStream("/assets/kaleidoscope_doll_player/textures/doll_default_steve.png")) {
+            return SkinImages.normalize(java.util.Objects.requireNonNull(stream).readAllBytes());
+        }
+    }
+
+    private static void assertReady(GameTestHelper test, boolean condition, String message) {
+        test.assertTrue(condition, message);
     }
 
     private static void check(boolean value, String message) {

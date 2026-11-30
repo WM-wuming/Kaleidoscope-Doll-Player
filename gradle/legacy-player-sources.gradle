@@ -104,6 +104,7 @@ ext.translateLegacyPlayerLine = { String line, String target ->
             .replace("super.useItemOn(stack, state, level, pos, player, hand, hit);", "useWithoutItem(state, level, pos, player, hit);")
             .replace("protected VoxelShape getShape(", "public VoxelShape getShape(")
             .replace("player.canInteractWithBlock(pos, 0.0)", "player.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(pos)) <= 36.0")
+            .replace("player.canInteractWithEntity(doll, 0.0)", "player.distanceToSqr(doll) <= 36.0")
             .replace("createGeoRenderer(Consumer consumer)", "createRenderer(Consumer consumer)")
             .replace("import software.bernie.geckolib.animatable.client.GeoRenderProvider;", "import software.bernie.geckolib.animatable.client.RenderProvider;")
             .replace("new GeoRenderProvider()", "new RenderProvider()")

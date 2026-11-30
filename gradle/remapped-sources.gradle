@@ -30,15 +30,23 @@ def translate = tasks.register("translateRemappedSources", Sync) {
                         .replace("PayloadTypeRegistry.serverboundPlay()", "PayloadTypeRegistry.playC2S()")
                         .replace("net.minecraft.client.renderer.state.level.CameraRenderState", "net.minecraft.client.renderer.state.CameraRenderState")
                         .replace("new GeoBlockRenderer<>(ctx, new DollBlockModel())", "new GeoBlockRenderer<>(new DollBlockModel())")
+                        .replace('@Inject(method = "interact",', '@Inject(method = "interactAt",')
+                        .replace('lockSkin(Player player, InteractionHand hand, Vec3 location,', 'lockSkin(Player player, Vec3 location, InteractionHand hand,')
+                        .replace("entity.interact(player, hand, Vec3.ZERO)", "entity.interactAt(player, Vec3.ZERO, hand)")
                         .replaceAll(/\.sendOverlayMessage\((.*)\);/, '.displayClientMessage($1, true);')
                         .replace('kaleidoscopeDollPlayer$craftPlayerDollEntity(CraftingInput input,', 'kaleidoscopeDollPlayer$craftPlayerDollEntity(CraftingInput input, net.minecraft.core.HolderLookup.Provider registries,')
                         .replace(".assemble(lockRecipe);", ".assemble(lockRecipe, level.registryAccess());")
                         .replace(".assemble(rideRecipe);", ".assemble(rideRecipe, level.registryAccess());")
+                    if (target in ["1.21.5", "1.21.8", "1.21.10"]) {
+                        line = line.replace("test.assertTrue(condition, message);",
+                            "test.assertTrue(condition, net.minecraft.network.chat.Component.literal(message));")
+                    }
                     if (target == "1.21.10" || immediate) {
                         line = line.replace("net.minecraft.client.renderer.rendertype.RenderTypes", "net.minecraft.client.renderer.RenderType")
                             .replace("software.bernie.geckolib.animation.AnimationController", "software.bernie.geckolib.animatable.processing.AnimationController")
                             .replace("software.bernie.geckolib.animation.object.PlayState", "software.bernie.geckolib.animation.PlayState")
                             .replace(".isWithinBlockInteractionRange(", ".canInteractWithBlock(")
+                            .replace(".isWithinEntityInteractionRange(", ".canInteractWithEntity(")
                             .replace("org.jspecify.annotations.Nullable", "org.jetbrains.annotations.Nullable")
                             .replace("DollBlockEntity animatable, @Nullable Object relatedObject, GeoRenderState renderState", "DollBlockEntity animatable, GeoRenderState renderState")
                             .replace("renderer.internal.GeckolibItemSpecialRenderer", "renderer.base.GeckolibItemSpecialRenderer")
