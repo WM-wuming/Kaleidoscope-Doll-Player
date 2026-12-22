@@ -25,6 +25,7 @@ import net.minecraft.world.level.storage.ValueOutput;
 public class DollBlockEntity extends BlockEntity implements GeoBlockEntity {
     private final AnimatableInstanceCache cache = GeckoLibUtil.createInstanceCache(this);
     private GameProfile ownerProfile = null;
+    private int checkInterval;
 
     public DollBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlockEntities.DOLL_BLOCK_ENTITY, pos, state);
@@ -44,6 +45,7 @@ public class DollBlockEntity extends BlockEntity implements GeoBlockEntity {
     protected void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
         this.ownerProfile = input.read("Owner", ResolvableProfile.CODEC).map(ResolvableProfile::partialProfile).orElse(null);
+        this.checkInterval = DollSkinProfiles.CHECK_INTERVAL_TICKS;
     }
 
     // --- 数据同步 ---
@@ -73,6 +75,7 @@ public class DollBlockEntity extends BlockEntity implements GeoBlockEntity {
 
     public void setOwnerProfile(GameProfile profile) {
         this.ownerProfile = kaleidoscopeDollPlayer.item.DollItem.normalizeProfile(profile);
+        this.checkInterval = DollSkinProfiles.CHECK_INTERVAL_TICKS;
         setChanged();
         if (level != null) {
             level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
@@ -80,8 +83,15 @@ public class DollBlockEntity extends BlockEntity implements GeoBlockEntity {
     }
 
     public static void tick(Level level, BlockPos pos, BlockState state, DollBlockEntity doll) {
-        if (level instanceof ServerLevel serverLevel
-                && (level.getGameTime() + pos.hashCode()) % DollSkinProfiles.CHECK_INTERVAL_TICKS == 0) {
+        if (doll.checkInterval != 0 && level instanceof ServerLevel serverLevel
+                && (level.getGameTime() + pos.hashCode()) % doll.checkInterval == 0) {
+            // Classify once on the server, not while deserializing a whole chunk.
+            if (doll.checkInterval == DollSkinProfiles.CHECK_INTERVAL_TICKS) {
+                doll.checkInterval = DollSkinProfiles.checkInterval(doll.ownerProfile);
+                if (doll.checkInterval == 0) {
+                    return;
+                }
+            }
             GameProfile updated = DollSkinProfiles.updatedProfile(serverLevel.getServer(), doll.ownerProfile);
             if (updated != null) {
                 doll.setOwnerProfile(updated);

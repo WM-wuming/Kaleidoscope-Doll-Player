@@ -38,6 +38,6 @@
 		"java": ">=${java_version}",
 		"fabric-api": "*",
 		"geckolib": ">=${geckolib_version}",
-		"kaleidoscope_doll": "*"
+		"kaleidoscope_doll": ">=${doll_version}"
 	}
 }

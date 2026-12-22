@@ -130,10 +130,15 @@ public class DollItem extends com.kaleidoscopedoll.item.DollItem implements GeoI
     @Override
     public void inventoryTick(ItemStack stack, ServerLevel level, Entity entity, EquipmentSlot slot) {
         super.inventoryTick(stack, level, entity, slot);
-        if ((level.getGameTime() + entity.getId()) % DollSkinProfiles.CHECK_INTERVAL_TICKS != 0) {
+        long phase = level.getGameTime() + entity.getId();
+        if (phase % DollSkinProfiles.CHECK_INTERVAL_TICKS != 0) {
             return;
         }
-        GameProfile profile = DollSkinProfiles.updatedProfile(level.getServer(), getGameProfile(stack));
+        GameProfile current = getGameProfile(stack);
+        if (phase % DollSkinProfiles.REFRESH_INTERVAL_TICKS != 0 && SkinSnapshot.textureValue(current) != null) {
+            return;
+        }
+        GameProfile profile = DollSkinProfiles.updatedProfile(level.getServer(), current);
         if (profile != null) {
             stack.set(DataComponents.PROFILE, ResolvableProfile.createResolved(profile));
             if (entity instanceof Player player) {

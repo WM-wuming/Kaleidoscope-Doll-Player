@@ -1,6 +1,7 @@
 package kaleidoscopeDollPlayer.gametest;
 
 import com.google.gson.JsonParser;
+import com.mojang.authlib.GameProfile;
 import com.kaleidoscopedoll.inventory.ComputerMenu;
 import com.kaleidoscopedoll.init.ModDataComponent;
 import com.kaleidoscopedoll.item.DollEntityItem;
@@ -44,8 +45,40 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
+import java.util.UUID;
 
 public final class PlayerDollTests {
+    @GameTest
+    public void skinRefreshAndCache(GameTestHelper test) throws IOException {
+        GameProfile unresolved = new GameProfile(UUID.randomUUID(), "Player");
+        check(DollSkinProfiles.checkInterval(null) == 0, "Empty dolls should not poll");
+        check(DollSkinProfiles.checkInterval(unresolved) == 40, "Missing skins should resolve quickly");
+        var locked = SkinSnapshot.create(unresolved, dollSkinPng(), true);
+        check(DollSkinProfiles.checkInterval(locked) == 0, "Snapshots should not refresh");
+        var json = JsonParser.parseString(PlayerDollEntity.encodeProfile(locked)).getAsJsonObject();
+        var textures = JsonParser.parseString(new String(Base64.getDecoder().decode(json.get("textures").getAsString()),
+                StandardCharsets.UTF_8)).getAsJsonObject();
+        textures.getAsJsonObject("textures").getAsJsonObject("SKIN").addProperty("doll_live", true);
+        json.addProperty("textures", Base64.getEncoder().encodeToString(textures.toString().getBytes(StandardCharsets.UTF_8)));
+        var live = PlayerDollEntity.decodeProfile(json.toString());
+        check(DollSkinProfiles.checkInterval(live) == 1200, "Live skins should refresh at the slower interval");
+        check(SkinSnapshot.skin(live).textureKey().equals(SkinSnapshot.skin(locked).textureKey()),
+                "Locking an unchanged skin should reuse its texture");
+
+        // A working set larger than the previous 512-entry cap should stay warm.
+        String[] payloads = new String[640];
+        SkinSnapshot.Skin[] skins = new SkinSnapshot.Skin[payloads.length];
+        for (int i = 0; i < payloads.length; i++) {
+            textures.addProperty("timestamp", i);
+            payloads[i] = Base64.getEncoder().encodeToString(textures.toString().getBytes(StandardCharsets.UTF_8));
+            skins[i] = SkinSnapshot.parse(payloads[i]);
+        }
+        for (int i = 0; i < payloads.length; i++) {
+            check(skins[i] != null && skins[i] == SkinSnapshot.parse(payloads[i]), "Cached skin was decoded twice");
+        }
+        test.succeed();
+    }
+
     @GameTest
     public void computerKeepsPaidDolls(GameTestHelper test) {
         var player = test.makeMockPlayer(GameType.SURVIVAL);
@@ -201,7 +234,7 @@ public final class PlayerDollTests {
         test.succeed();
     }
 
-    private static byte[] dollSkinPng() throws IOException {
+    static byte[] dollSkinPng() throws IOException {
         try (var stream = PlayerDollTests.class.getResourceAsStream("/assets/kaleidoscope_doll_player/textures/doll_default_steve.png")) {
             return SkinImages.normalize(java.util.Objects.requireNonNull(stream).readAllBytes());
         }

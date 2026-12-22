@@ -1,0 +1,75 @@
+// Build the shared sources against Minecraft 26.4/26.4.1 APIs without changing
+// the sources used by older Fabric targets. Version-specific helpers live in
+// src/compat/26.4.
+
+def translate264Main = { String line ->
+	line.replace("import net.minecraft.world.level.block.SoundType;",
+			"import net.minecraft.world.level.block.sounds.BlockSoundSets;")
+			.replace("SoundType.WOOL", "BlockSoundSets.WOOL")
+			.replace("Fluids.WATER.getSource(false)", "Fluids.WATER.getSource()")
+			.replace("SoundType soundType = state.getSoundType();", "var soundType = state.getSounds(level);")
+			.replace("soundType.getPlaceSound()", "soundType.placeSound().orElseThrow().value()")
+			.replace("soundType.getVolume()", "soundType.volume()")
+			.replace("soundType.getPitch()", "soundType.pitch()")
+			.replace("import net.minecraft.core.HolderLookup;", "import net.minecraft.core.HolderGetter;")
+			.replace("HolderLookup.Provider", "HolderGetter.Provider")
+			.replace("super(original.container, original.getContainerSlot(), original.x, original.y);",
+					"super(original.container, original.getContainerSlot(), original.x, original.y, original.getSection());")
+}
+
+def translate264Client = { String line ->
+	line.replace("import net.minecraft.client.renderer.texture.DynamicTexture;", "")
+			.replace("import net.fabricmc.fabric.api.client.rendering.v1.BlockEntityRendererRegistry;",
+					"import net.minecraft.client.core.registries.BuiltInClientRegistries;\n" +
+					"import net.minecraft.core.Registry;\n" +
+					"import net.minecraft.core.registries.BuiltInRegistries;\n" +
+					"import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;\n" +
+					"import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;\n" +
+					"import kaleidoscopeDollPlayer.block.entity.DollBlockEntity;")
+			.replace("BlockEntityRendererRegistry.register(ModBlockEntities.DOLL_BLOCK_ENTITY, ctx -> new GeoBlockRenderer<>(ctx, new DollBlockModel()));",
+					"Registry.register(BuiltInClientRegistries.BLOCK_ENTITY_RENDERER, BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(ModBlockEntities.DOLL_BLOCK_ENTITY), " +
+					"(BlockEntityRendererProvider<DollBlockEntity, BlockEntityRenderState>) ctx -> " +
+					"new GeoBlockRenderer<DollBlockEntity, BlockEntityRenderState>(ctx, new DollBlockModel()));")
+}
+
+def translatedSources = tasks.register("translate264Sources", Sync) {
+	inputs.file(layout.projectDirectory.file("gradle/26.4-sources.gradle"))
+	filteringCharset = "UTF-8"
+	into(layout.buildDirectory.dir("translated-264"))
+
+	from("src/main/java") {
+		into("main")
+		filter { String line -> translate264Main(line) }
+	}
+	from("src/client/java") {
+		into("client")
+		filter { String line -> translate264Client(line) }
+		filesMatching("**/renderer/SkinTextureCache.java") {
+			filter { String line -> line
+					.replace("public final class SkinTextureCache {",
+							"public final class SkinTextureCache {\n    private static final DynamicTexture.Registry TEXTURE_REGISTRY = new DynamicTexture.Registry();")
+					.replace("minecraft.getTextureManager().register(id, texture);", "TEXTURE_REGISTRY.register(id, texture);")
+					.replace("minecraft.getTextureManager().release(texture.id);", "TEXTURE_REGISTRY.release(texture.id);") }
+		}
+	}
+	from("src/compat/26.4/main") {
+		into("main")
+	}
+	from("src/compat/26.4/client") {
+		into("client")
+	}
+	from("src/gametest/java") {
+		into("gametest")
+		filter { String line -> line
+				.replace("new Slot(player.getInventory(), 9, 0, 0);",
+						"new Slot(player.getInventory(), 9, 0, 0, Slot.Section.INVENTORY);")
+				.replace("Block.getDrops(level.getBlockState(pos), level, pos, doll);",
+						"Block.getDrops(level.getBlockState(pos), level, pos, doll, null, ItemStack.EMPTY);") }
+	}
+}
+
+sourceSets.main.java.setSrcDirs([layout.buildDirectory.dir("translated-264/main")])
+sourceSets.client.java.setSrcDirs([layout.buildDirectory.dir("translated-264/client")])
+sourceSets.gametest.java.setSrcDirs([layout.buildDirectory.dir("translated-264/gametest")])
+tasks.withType(JavaCompile).configureEach { dependsOn(translatedSources) }
+tasks.matching { it.name == "sourcesJar" }.configureEach { dependsOn(translatedSources) }

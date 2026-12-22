@@ -9,6 +9,7 @@ import kaleidoscopeDollPlayer.registry.ModBlockEntities;
 import kaleidoscopeDollPlayer.registry.ModItems;
 import kaleidoscopeDollPlayer.renderer.DollBlockModel;
 import kaleidoscopeDollPlayer.renderer.DollItemRenderer;
+import kaleidoscopeDollPlayer.renderer.SkinTextureCache;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.rendering.v1.BlockEntityRendererRegistry;
 import org.jetbrains.annotations.Nullable;
@@ -19,6 +20,7 @@ public class KaleidoscopeDollPlayerClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        SkinTextureCache.registerEvents();
         // 生成入口复用上游 kaleidoscope_doll 的电脑界面（见 ComputerMenuScreenMixin），无需注册自定义 GUI
 
         // 注册方块实体渲染器 (Geo)

@@ -8,6 +8,13 @@ plugins {
 }
 
 def target = providers.gradleProperty("minecraftTarget").orElse(project.minecraft_version).get()
+def profile264 = [
+	api: project.fabric_api_version,
+	gecko: project.geckolib_version,
+	geckoFile: project.geckolib_id,
+	config: "SzVdWkgY",
+	compatibility: "26.4"
+]
 def profiles = [
 	"1.20.1": [api: "0.92.12+1.20.1", gecko: "4.8.6", geckoFile: "rt5We1KU", config: "HvR3IdRE", java: 17],
 	"1.20.2": [api: "0.91.6+1.20.2", gecko: "4.3.1", geckoFile: "496UKM7k", config: "sK1XwxTt", nightConfig: "3.6.6", java: 17],
@@ -23,13 +30,16 @@ def profiles = [
 	"26.1": [api: "0.145.1+26.1", gecko: "5.5", geckoFile: "yUpAp23B", config: "J2q1Fj7S"],
 	"26.1.2": [api: "0.155.3+26.1.2", gecko: "5.5.3", geckoFile: "rZnYqWVd", config: "jUe0ucoE"],
 	"26.2": [api: "0.161.0+26.2", gecko: "5.5.7", geckoFile: "FJ4Z5QYo", config: "rSd3GiG8"],
-	"26.3": [api: project.fabric_api_version, gecko: project.geckolib_version, config: "JpKvrr9J"]
+	"26.3": [api: "0.166.2+26.3", gecko: "5.5.7", config: "JpKvrr9J", compatibility: "26.3"],
+	"26.4": profile264,
+	"26.4.1": profile264
 ]
 def profile = profiles[target]
 if (profile == null) {
 	throw new GradleException("Unsupported Minecraft target '${target}'. Choose ${profiles.keySet().join(', ')}.")
 }
 def defaultTarget = target == project.minecraft_version
+def compatibility = profile.compatibility ?: "26.1-26.2"
 def javaRelease = profile.java ?: 25
 def remapped = javaRelease < 25
 def legacyModels = target in ["1.20.1", "1.20.2", "1.20.4", "1.20.6", "1.21", "1.21.1"]
@@ -108,7 +118,7 @@ dependencies {
 	add(scope, profile.geckoFile ? "maven.modrinth:geckolib:${profile.geckoFile}"
 			: "com.geckolib:geckolib-fabric-${target}:${profile.gecko}")
 	add(scope, files(providers.gradleProperty("localDollDependency").orElse(
-			"../KaleidoscopeDoll/${upstreamBuild}/libs/kaleidoscopedoll-${target}-fabric-1.4.2-fabric+mc${target}.jar")))
+			"../KaleidoscopeDoll/${upstreamBuild}/libs/kaleidoscopedoll-${target}-fabric-${project.doll_version}.jar")))
 	add(remapped ? "modLocalRuntime" : "localRuntime", "maven.modrinth:forge-config-api-port:${profile.config}")
 	if (javaRelease == 17) localRuntime "com.eliotlash.mclib:mclib:20"
 	if (target != "1.20.1") {
@@ -122,10 +132,14 @@ if (remapped) {
 	ext.remappedMinecraftTarget = target
 	apply from: 'gradle/remapped-sources.gradle'
 }
+if (compatibility == "26.4") {
+	apply from: 'gradle/26.4-sources.gradle'
+}
 
 processResources {
 	def metadata = [version: project.version, minecraft_version: target,
-					loader_version: project.loader_version, geckolib_version: profile.gecko, java_version: javaRelease]
+					loader_version: project.loader_version, geckolib_version: profile.gecko,
+					doll_version: project.doll_version, java_version: javaRelease]
 	inputs.properties metadata
 	filteringCharset = "UTF-8"
 
@@ -148,7 +162,7 @@ processResources {
 			path = path.replace("/loot_table/", "/loot_tables/").replace("/recipe/", "/recipes/")
 		}
 	}
-	if (!defaultTarget) {
+	if (compatibility == "26.1-26.2") {
 		doLast {
 			def data = new File(destinationDir, "data/kaleidoscope_doll_player")
 			def lootFile = new File(data, "${legacyDataPaths ? 'loot_tables' : 'loot_table'}/blocks/player_doll.json")

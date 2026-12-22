@@ -22,6 +22,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {minecraft: '26.4.1', java: '25'}
+          - {minecraft: '26.4', java: '25'}
           - {minecraft: '26.3', java: '25'}
           - {minecraft: '26.2', java: '25'}
           - {minecraft: '26.1.2', java: '25'}
@@ -40,6 +42,8 @@ jobs:
     env:
       MC_VERSION: ${{ matrix.minecraft }}
       MC_JAVA: ${{ matrix.java }}
+      DOLL_BASE_REF: 'a57254396344567b3fcab6d42d4aaf41557f8c26'
+      DOLL_BASE_LOOM: '1.19.7'
     defaults:
       run:
         shell: bash
@@ -70,7 +74,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: WM-wuming/KaleidoscopeDoll-Refabricated-Fabric
-          ref: 443786642df21bcefad370d9e1f67511545fcc7f
+          ref: ${{ env.DOLL_BASE_REF }}
           path: kaleidoscope-doll-dependency
           persist-credentials: false
 
@@ -82,16 +86,18 @@ jobs:
           fi
           bash ./gradlew --no-daemon --console=plain --project-dir kaleidoscope-doll-dependency \
             "-PminecraftTarget=$MC_VERSION" "-Porg.gradle.java.installations.fromEnv=JAVA_HOME_${MC_JAVA}_X64" \
-            -Ploom_version=1.19.6 "$task"
+            "-Ploom_version=$DOLL_BASE_LOOM" "$task"
 
       - name: Build and test player mod
         id: player
         run: |
-          output="build/minecraft-$MC_VERSION/libs"
-          if [[ "$MC_VERSION" == '26.3' ]]; then
-            output='build/libs'
+          player_output="build/minecraft-$MC_VERSION/libs"
+          if [[ "$MC_VERSION" == '26.4.1' ]]; then
+            player_output='build/libs'
           fi
-          dependency="$GITHUB_WORKSPACE/kaleidoscope-doll-dependency/$output/kaleidoscopedoll-$MC_VERSION-fabric-1.4.2-fabric+mc$MC_VERSION.jar"
+          doll_version="$(sed -n 's/^doll_version=//p' gradle.properties)"
+          dependency_name="kaleidoscopedoll-$MC_VERSION-fabric-$doll_version.jar"
+          dependency="$GITHUB_WORKSPACE/kaleidoscope-doll-dependency/$player_output/$dependency_name"
           if [[ ! -f "$dependency" ]]; then
             echo "::error::Expected Kaleidoscope Doll dependency JAR was not built."
             exit 1
@@ -101,8 +107,8 @@ jobs:
             "-PlocalDollDependency=$dependency" build runGameTest
 
           shopt -s nullglob
-          jars=("$output"/kaleidoscope_doll_player-*"+mc$MC_VERSION".jar)
-          sources=("$output"/kaleidoscope_doll_player-*"+mc$MC_VERSION"-sources.jar)
+          jars=("$player_output"/kaleidoscope_doll_player-*"+mc$MC_VERSION".jar)
+          sources=("$player_output"/kaleidoscope_doll_player-*"+mc$MC_VERSION"-sources.jar)
           if (( ${#jars[@]} != 1 || ${#sources[@]} != 1 )); then
             echo "::error::Expected one mod JAR and one sources JAR for Minecraft $MC_VERSION."
             exit 1

@@ -10,6 +10,9 @@ import kaleidoscopeDollPlayer.util.DollSkinProfiles;
 import kaleidoscopeDollPlayer.util.PlayerProfileFetcher;
 import kaleidoscopeDollPlayer.util.SkinImages;
 import kaleidoscopeDollPlayer.util.SkinSnapshot;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
@@ -19,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -35,7 +39,7 @@ import java.util.concurrent.TimeUnit;
  * 同一个 {@link GameProfile} 可能返回空纹理，导致玩偶退化成默认皮肤。
  * 玩偶的皮肤数据本来就完整地存在档案属性里，直接用它即可。
  *
- * <p>URL 到纹理标识符的映射带缓存，同一个皮肤只会下载并注册一次。
+ * <p>同一会话中的玩偶共享纹理，长时间不用的纹理会被回收。
  */
 public final class SkinTextureCache {
 
@@ -50,20 +54,64 @@ public final class SkinTextureCache {
             4, 4, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(128),
             Thread.ofPlatform().daemon().name("kaleidoscope-doll-player-skin-", 0).factory());
 
-    /** 皮肤 URL → 已注册的纹理标识符。 */
-    private static final Map<String, Identifier> TEXTURES = new ConcurrentHashMap<>();
+    private static final int TEXTURE_BUDGET = 1024;
+    private static final long IDLE_NANOS = TimeUnit.MINUTES.toNanos(5);
+    private static final long VISIBLE_GRACE_NANOS = TimeUnit.SECONDS.toNanos(5);
+    private static volatile SkinTextureCache active = new SkinTextureCache();
+
+    private static final class Texture {
+        final Identifier id;
+        long lastUsed = System.nanoTime();
+
+        Texture(Identifier id) {
+            this.id = id;
+        }
+    }
+
+    private final Map<String, Texture> textures = new LinkedHashMap<>(128, 0.75f, true);
+    private int ticks;
 
     /** 正在下载中的 URL，避免每帧重复发起请求。 */
-    private static final Set<String> PENDING = ConcurrentHashMap.newKeySet();
-    private static final Cache<String, Boolean> FAILED_DOWNLOADS = retryCache();
+    private final Set<String> pendingTextures = ConcurrentHashMap.newKeySet();
+    private final Cache<String, Boolean> failedDownloads = retryCache();
 
     /** 客户端兜底解析结果（服务端没抓到 textures 时按名字直接查 Mojang 公共 API）。 */
-    private static final Cache<String, SkinSnapshot.Skin> CLIENT_RESOLVED = CacheBuilder.newBuilder()
+    private final Cache<String, SkinSnapshot.Skin> clientProfiles = CacheBuilder.newBuilder()
             .maximumSize(2048).expireAfterWrite(10, TimeUnit.MINUTES).build();
-    private static final Set<String> PENDING_NAMES = ConcurrentHashMap.newKeySet();
-    private static final Cache<String, Boolean> FAILED_LOOKUPS = retryCache();
+    private final Set<String> pendingNames = ConcurrentHashMap.newKeySet();
+    private final Cache<String, Boolean> failedLookups = retryCache();
 
     private SkinTextureCache() {
+    }
+
+    public static void registerEvents() {
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (++active.ticks % 20 == 0) {
+                active.prune(client, System.nanoTime(), false);
+            }
+        });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> clear(client));
+        ClientLifecycleEvents.CLIENT_STOPPING.register(SkinTextureCache::clear);
+    }
+
+    public static void clear(Minecraft client) {
+        SkinTextureCache previous = active;
+        active = new SkinTextureCache();
+        previous.prune(client, System.nanoTime(), true);
+    }
+
+    // Soft limit: don't evict currently visible skins even in a very large display.
+    private synchronized void prune(Minecraft minecraft, long now, boolean all) {
+        var iterator = textures.values().iterator();
+        while (iterator.hasNext()) {
+            Texture texture = iterator.next();
+            long timeout = textures.size() > TEXTURE_BUDGET ? VISIBLE_GRACE_NANOS : IDLE_NANOS;
+            if (!all && now - texture.lastUsed < timeout) {
+                break;
+            }
+            iterator.remove();
+            minecraft.getTextureManager().release(texture.id);
+        }
     }
 
     private static Cache<String, Boolean> retryCache() {
@@ -77,16 +125,20 @@ public final class SkinTextureCache {
      * <p>数据缺失或尚未下载完成时返回默认皮肤；下载完成后会自动切换到真实皮肤。
      */
     public static Identifier get(GameProfile profile) {
-        SkinSnapshot.Skin data = skinData(profile);
+        SkinTextureCache cache = active;
+        SkinSnapshot.Skin data = cache.skinData(profile);
         if (data == null) {
             return DEFAULT_TEXTURE;
         }
+        return cache.texture(data);
+    }
 
-        String key = data instanceof SkinSnapshot.Embedded embedded ? "snapshot:" + embedded.id()
-                : ((SkinSnapshot.Remote) data).url().toString();
-        Identifier cached = TEXTURES.get(key);
+    private synchronized Identifier texture(SkinSnapshot.Skin data) {
+        String key = data.textureKey();
+        Texture cached = textures.get(key);
         if (cached != null) {
-            return cached;
+            cached.lastUsed = System.nanoTime();
+            return cached.id;
         }
 
         requestTexture(key, data);
@@ -95,11 +147,11 @@ public final class SkinTextureCache {
 
     /** 判断该档案是否使用瘦模型（slim）。 */
     public static boolean isSlim(GameProfile profile) {
-        SkinSnapshot.Skin data = skinData(profile);
+        SkinSnapshot.Skin data = active.skinData(profile);
         return data != null && data.slim();
     }
 
-    private static SkinSnapshot.Skin skinData(GameProfile profile) {
+    private SkinSnapshot.Skin skinData(GameProfile profile) {
         if (profile == null) {
             return null;
         }
@@ -111,37 +163,38 @@ public final class SkinTextureCache {
         return DollSkinProfiles.isPlayerName(name) ? clientResolved(name) : null;
     }
 
-    private static SkinSnapshot.Skin clientResolved(String name) {
+    private SkinSnapshot.Skin clientResolved(String name) {
         String key = name.toLowerCase(Locale.ROOT);
-        SkinSnapshot.Skin cached = CLIENT_RESOLVED.getIfPresent(key);
+        SkinSnapshot.Skin cached = clientProfiles.getIfPresent(key);
         if (cached != null) {
             return cached;
         }
-        if (FAILED_LOOKUPS.getIfPresent(key) == null && PENDING_NAMES.add(key)) {
-            enqueue(key, PENDING_NAMES, FAILED_LOOKUPS, () -> {
+        if (failedLookups.getIfPresent(key) == null && pendingNames.add(key)) {
+            enqueue(key, pendingNames, failedLookups, () -> {
                 try {
+                    if (this != active) return;
                     SkinSnapshot.Skin data = SkinSnapshot.skin(PlayerProfileFetcher.fetchByName(name));
                     if (data == null) {
-                        FAILED_LOOKUPS.put(key, true);
+                        failedLookups.put(key, true);
                     } else {
-                        CLIENT_RESOLVED.put(key, data);
+                        clientProfiles.put(key, data);
                     }
                 } catch (Exception e) {
-                    FAILED_LOOKUPS.put(key, true);
+                    failedLookups.put(key, true);
                 } finally {
-                    PENDING_NAMES.remove(key);
+                    pendingNames.remove(key);
                 }
             });
         }
         return null;
     }
 
-    private static void requestTexture(String key, SkinSnapshot.Skin skin) {
-        if (FAILED_DOWNLOADS.getIfPresent(key) != null || !PENDING.add(key)) {
+    private void requestTexture(String key, SkinSnapshot.Skin skin) {
+        if (failedDownloads.getIfPresent(key) != null || !pendingTextures.add(key)) {
             return;
         }
         if (skin instanceof SkinSnapshot.Embedded embedded) {
-            enqueue(key, PENDING, FAILED_DOWNLOADS, () -> loadTexture(key, embedded.png()));
+            enqueue(key, pendingTextures, failedDownloads, () -> loadTexture(key, embedded.png()));
         } else if (skin instanceof SkinSnapshot.Remote remote) {
             SkinImages.download(remote.url()).whenComplete((png, error) -> {
                 if (error == null) {
@@ -153,7 +206,8 @@ public final class SkinTextureCache {
         }
     }
 
-    private static void loadTexture(String key, byte[] png) {
+    private void loadTexture(String key, byte[] png) {
+        if (this != active) return;
         try {
             NativeImage image = NativeImage.read(new ByteArrayInputStream(png));
             Minecraft minecraft = Minecraft.getInstance();
@@ -168,19 +222,23 @@ public final class SkinTextureCache {
         }
     }
 
-    private static void failTexture(String key) {
-        FAILED_DOWNLOADS.put(key, true);
-        PENDING.remove(key);
+    private void failTexture(String key) {
+        failedDownloads.put(key, true);
+        pendingTextures.remove(key);
     }
 
-    private static void registerTexture(Minecraft minecraft, String url, Identifier id, NativeImage image) {
+    private synchronized void registerTexture(Minecraft minecraft, String url, Identifier id, NativeImage image) {
+        if (this != active) {
+            image.close();
+            return;
+        }
         DynamicTexture texture = null;
         try {
             texture = new DynamicTexture(() -> "doll_skin", image);
             minecraft.getTextureManager().register(id, texture);
-            TEXTURES.put(url, id);
+            textures.put(url, new Texture(id));
         } catch (RuntimeException e) {
-            FAILED_DOWNLOADS.put(url, true);
+            failedDownloads.put(url, true);
             if (texture == null) {
                 image.close();
             } else {
@@ -188,7 +246,7 @@ public final class SkinTextureCache {
             }
             KaleidoscopeDollPlayer.LOGGER.debug("Could not register doll skin {}", id, e);
         } finally {
-            PENDING.remove(url);
+            pendingTextures.remove(url);
         }
     }
 

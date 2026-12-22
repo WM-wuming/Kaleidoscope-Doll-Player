@@ -22,7 +22,11 @@ public final class SkinSnapshot {
     private static final String PNG = "doll_png";
     private static final String LIVE = "doll_live";
     private static final ConcurrentMap<String, Optional<Skin>> PARSED = CacheBuilder.newBuilder()
-            .maximumSize(512).<String, Optional<Skin>>build().asMap();
+            .maximumWeight(8L * 1024 * 1024)
+            // Budget the encoded key, fixed entry overhead and any retained PNG separately.
+            .weigher((String key, Optional<Skin> value) -> 2 * key.length() + 256
+                    + (value.orElse(null) instanceof Embedded embedded ? embedded.png().length : 0))
+            .build().asMap();
 
     private SkinSnapshot() {}
 
@@ -76,7 +80,7 @@ public final class SkinSnapshot {
         return payload == null ? null : parse(payload);
     }
 
-    static @Nullable String textureValue(@Nullable GameProfile profile) {
+    public static @Nullable String textureValue(@Nullable GameProfile profile) {
         if (profile == null) {
             return null;
         }
@@ -88,7 +92,11 @@ public final class SkinSnapshot {
         if (payload.isEmpty() || payload.length() > 32_767) {
             return null;
         }
-        return PARSED.computeIfAbsent(payload, value -> Optional.ofNullable(decode(value))).orElse(null);
+        Optional<Skin> cached = PARSED.get(payload);
+        if (cached == null) {
+            cached = PARSED.computeIfAbsent(payload, value -> Optional.ofNullable(decode(value)));
+        }
+        return cached.orElse(null);
     }
 
     private static @Nullable Skin decode(String payload) {
@@ -103,7 +111,7 @@ public final class SkinSnapshot {
                 byte[] png = Base64.getDecoder().decode(skin.get(PNG).getAsString());
                 boolean locked = !skin.has(LIVE) || !skin.get(LIVE).getAsBoolean();
                 return SkinImages.hasSkinHeader(png) && png.length <= SkinImages.MAX_SNAPSHOT_BYTES
-                        ? new Embedded(png, slim, UUID.nameUUIDFromBytes(png), locked) : null;
+                        ? new Embedded(png, slim, "snapshot:" + UUID.nameUUIDFromBytes(png), locked) : null;
             }
             return new Remote(SkinImages.mojangUrl(skin.get("url").getAsString()), slim);
         } catch (RuntimeException e) {
@@ -113,9 +121,12 @@ public final class SkinSnapshot {
 
     public sealed interface Skin permits Embedded, Remote {
         boolean slim();
+        String textureKey();
     }
 
-    public record Embedded(byte[] png, boolean slim, UUID id, boolean locked) implements Skin {}
+    public record Embedded(byte[] png, boolean slim, String textureKey, boolean locked) implements Skin {}
 
-    public record Remote(java.net.URI url, boolean slim) implements Skin {}
+    public record Remote(java.net.URI url, boolean slim) implements Skin {
+        @Override public String textureKey() { return url.toString(); }
+    }
 }
